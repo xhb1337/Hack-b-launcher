@@ -156,10 +156,12 @@ namespace Background {
                 int cw = 0;
                 int ch = 0;
                 cropFor((int) sw, (int) sh, w, h, stretch, x, y, cw, ch);
+                // Older mingw-w64 headers stop at Fant; this value comes from the Windows 10 SDK.
+                constexpr auto highQualityCubic = (WICBitmapInterpolationMode) 4;
                 WICRect crop = {x, y, cw, ch};
                 if (SUCCEEDED(factory->CreateBitmapClipper(&clipper)) && SUCCEEDED(clipper->Initialize(frame, &crop)) &&
                     SUCCEEDED(factory->CreateBitmapScaler(&scaler)) &&
-                    SUCCEEDED(scaler->Initialize(clipper, w, h, WICBitmapInterpolationModeHighQualityCubic)) &&
+                    SUCCEEDED(scaler->Initialize(clipper, w, h, highQualityCubic)) &&
                     SUCCEEDED(factory->CreateFormatConverter(&converter)) &&
                     SUCCEEDED(converter->Initialize(scaler, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone,
                                                     nullptr, 0.0, WICBitmapPaletteTypeCustom))) {

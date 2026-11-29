@@ -205,9 +205,11 @@ namespace WebImages {
                 float fit = std::min(1.0f, (float) MAX_SIDE / (float) std::max(w, h));
                 UINT sw = std::max(1u, (UINT) (w * fit + 0.5f));
                 UINT sh = std::max(1u, (UINT) (h * fit + 0.5f));
+                // Older mingw-w64 headers stop at Fant; this value comes from the Windows 10 SDK.
+                constexpr auto highQualityCubic = (WICBitmapInterpolationMode) 4;
                 IWICBitmapSource* input = frame;
                 if ((sw != w || sh != h) && SUCCEEDED(factory->CreateBitmapScaler(&scaler)) &&
-                    SUCCEEDED(scaler->Initialize(frame, sw, sh, WICBitmapInterpolationModeHighQualityCubic))) {
+                    SUCCEEDED(scaler->Initialize(frame, sw, sh, highQualityCubic))) {
                     input = scaler;
                 } else {
                     sw = w;

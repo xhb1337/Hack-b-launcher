@@ -36,6 +36,13 @@
 #include <set>
 #include <unordered_map>
 
+#if defined(__MINGW32__)
+// mingw-w64 only ships the unsuffixed NTFS structures; the Windows SDK exposes them as V0/V2.
+using USN_JOURNAL_DATA_V0 = USN_JOURNAL_DATA;
+using MFT_ENUM_DATA_V0 = MFT_ENUM_DATA;
+using USN_RECORD_V2 = USN_RECORD;
+#endif
+
 namespace DiskScan {
 
     namespace blb = b_launcher_base;

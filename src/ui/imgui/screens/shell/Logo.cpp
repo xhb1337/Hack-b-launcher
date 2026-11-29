@@ -244,8 +244,10 @@ namespace Logo {
                 double scale = std::min(1.0, (double) CUSTOM_SIDE / std::max(sw, sh));
                 UINT w = std::max(1u, (UINT) std::lround(sw * scale));
                 UINT h = std::max(1u, (UINT) std::lround(sh * scale));
+                // Older mingw-w64 headers stop at Fant; this value comes from the Windows 10 SDK.
+                constexpr auto highQualityCubic = (WICBitmapInterpolationMode) 4;
                 if (SUCCEEDED(factory->CreateBitmapScaler(&scaler)) &&
-                    SUCCEEDED(scaler->Initialize(frame, w, h, WICBitmapInterpolationModeHighQualityCubic)) &&
+                    SUCCEEDED(scaler->Initialize(frame, w, h, highQualityCubic)) &&
                     SUCCEEDED(factory->CreateFormatConverter(&converter)) &&
                     SUCCEEDED(converter->Initialize(scaler, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone,
                                                     nullptr, 0.0, WICBitmapPaletteTypeCustom))) {

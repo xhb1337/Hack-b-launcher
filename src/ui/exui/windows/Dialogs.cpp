@@ -188,6 +188,10 @@ namespace ForgottenMelody {
         return Form::HandleMessage(msg, wp, lp);
     }
 
+    SectionedForm::Frame SectionedForm::defaultFrame() {
+        return {};
+    }
+
     bool SectionedForm::createFrame(HWND parent, const std::wstring& caption, const std::wstring& title,
                                     std::vector<Section> list, const Frame& frame) {
         const exui::Skin skin = exui::Skin::DialogBackground;

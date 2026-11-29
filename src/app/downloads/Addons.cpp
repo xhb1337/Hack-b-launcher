@@ -103,8 +103,10 @@ namespace Addons {
                 float fit = (float) ICON_SIZE / (float) std::max(w, h);
                 UINT sw = std::max(1u, (UINT) (w * fit + 0.5f));
                 UINT sh = std::max(1u, (UINT) (h * fit + 0.5f));
+                // Older mingw-w64 headers stop at Fant; this value comes from the Windows 10 SDK.
+                constexpr auto highQualityCubic = (WICBitmapInterpolationMode) 4;
                 WICBitmapInterpolationMode mode = std::max(w, h) <= 32 ? WICBitmapInterpolationModeNearestNeighbor
-                                                                       : WICBitmapInterpolationModeHighQualityCubic;
+                                                                       : highQualityCubic;
                 if (SUCCEEDED(factory->CreateBitmapScaler(&scaler)) &&
                     SUCCEEDED(scaler->Initialize(frame, sw, sh, mode)) &&
                     SUCCEEDED(factory->CreateFormatConverter(&converter)) &&

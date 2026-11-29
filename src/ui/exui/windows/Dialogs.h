@@ -96,10 +96,13 @@ namespace ForgottenMelody {
         };
 
     protected:
+        // GCC cannot use Frame's default member initializers in a default argument of the enclosing class.
+        static Frame defaultFrame();
+
         // Creates the window and an empty panel for each section, which spans the backing; title goes on the banner
         // before the section's name, if given.
         bool createFrame(HWND parent, const std::wstring& caption, const std::wstring& title, std::vector<Section> list,
-                         const Frame& frame = {});
+                         const Frame& frame = defaultFrame());
         void showSection(int index);
         void setSubject(const std::wstring& title);
         // Places common actions before the frame's close button.
