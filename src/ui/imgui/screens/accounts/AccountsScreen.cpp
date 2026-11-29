@@ -1511,7 +1511,7 @@ namespace AccountsScreen {
                             }
                         },
                         std::string());
-                binding->limit = 1024;
+                binding->limit = 16384;
                 return binding;
             }();
             return value;

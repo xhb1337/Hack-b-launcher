@@ -318,6 +318,7 @@ add_custom_target(git_commit
 add_dependencies(b-launcher git_commit)
 target_link_libraries(b-launcher PRIVATE duktape qrcodegen)
 target_include_directories(b-launcher PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+set_target_properties(b-launcher PROPERTIES OUTPUT_NAME "hack-b-launcher")
 if (NOT BLB_UPDATE_CHECK)
     target_compile_definitions(b-launcher PRIVATE BLB_NO_UPDATE_CHECK)
 endif ()

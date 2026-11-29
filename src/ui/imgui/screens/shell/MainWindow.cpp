@@ -15,6 +15,7 @@
 #include "ui/imgui/screens/home/HomeLaunchPanel.h"
 #include "ui/imgui/screens/home/HomeWidgets.h"
 #include "ui/imgui/screens/launch/CrashDialog.h"
+#include "ui/imgui/screens/shell/Dialog.h"
 #include "ui/imgui/screens/launch/LoginDialog.h"
 #include "ui/imgui/screens/launch/LogWindow.h"
 #include "ui/imgui/screens/multiplayer/MultiplayerScreen.h"
@@ -1692,10 +1693,63 @@ namespace MainWindow {
         listTop = searchY + SEARCH_H + 8.0f;
     }
 
+    static void aboutNoticeBody(float x, float y, float w, float h) {
+        const float pad = 24.0f;
+        const float lineH = 20.0f;
+        float left = x + pad;
+        float bodyW = w - 2.0f * pad;
+        float cy = y + 16.0f;
+
+        float titleW = UiFont::width("关于 hack-b-launcher", UiFont::BOLD, 22.0f);
+        UiRender::textY("关于 hack-b-launcher", x + (w - titleW) * 0.5f, cy, 30.0f, UiTheme::textPrimary(),
+                        UiFont::BOLD, 22.0f);
+        cy += 32.0f;
+
+        auto paragraph = [&](const std::string& text) {
+            for (const std::string& line : UiFont::wrap(text, UiFont::MEDIUM, UiWidgets::TEXT_BODY, bodyW)) {
+                UiRender::textY(line, left, cy, lineH, UiTheme::textSecondary(), UiFont::MEDIUM,
+                                UiWidgets::TEXT_BODY);
+                cy += lineH;
+            }
+            cy += 6.0f;
+        };
+        auto link = [&](const std::string& label, const std::string& url) {
+            float lw = UiFont::width(label, UiFont::MEDIUM, UiWidgets::TEXT_BODY);
+            bool hover = NewUi::rawHit(left, cy, lw, lineH);
+            uint32_t tint = hover ? UiRender::mix(UiTheme::accent(), UiTheme::textPrimary(), 0.35f)
+                                  : UiTheme::accent();
+            UiRender::textY(label, left, cy, lineH, tint, UiFont::MEDIUM, UiWidgets::TEXT_BODY);
+            UiRender::roundRect(left, cy + 16.0f, lw, 1.0f, 0, tint);
+            if (NewUi::click(left, cy, lw, lineH)) {
+                Platform::openUrl(url);
+            }
+            cy += lineH + 1.0f;
+        };
+
+        paragraph("本项目属于 b-launcher 的二改版本，与官方版本没有任何关系。");
+        paragraph("如需下载官方版本请前往：");
+        link("github.com/cubk1/b-launcher", "https://github.com/cubk1/b-launcher");
+        paragraph("本项目开源在：");
+        link("github.com/xhb1337/Hack-b-launcher", "https://github.com/xhb1337/Hack-b-launcher");
+
+        if (Page::button("shell#about#ok", "确定", left, y + h - 54.0f, bodyW, true, false)) {
+            Dialog::close();
+        }
+        if (Page::iconButton("shell#about#close", 0xf00d, "关闭", x + w - 40.0f, y + 12.0f)) {
+            Dialog::close();
+        }
+    }
+
+    static bool aboutNoticeShown = false;
+
     void draw() {
         UiRender::reset();
         countFrame();
         titleControls.clear();
+        if (!aboutNoticeShown && !Onboarding::drawing() && !Dialog::active()) {
+            aboutNoticeShown = true;
+            Dialog::open("shell#about#notice", 480.0f, 272.0f, aboutNoticeBody);
+        }
         if (!Onboarding::covering()) {
             unfold();
             followList();
