@@ -34,6 +34,15 @@ namespace Accounts {
     void startLogin();
     void cancelLogin();
 
+    // Adds a Microsoft account from pasted credentials: user:uuid:accessToken,
+    // a bare Minecraft access token, or a Microsoft refresh token.
+    enum class TokenLogin { Idle, Working, Done };
+    TokenLogin tokenLogin();
+    const std::string& tokenProblem();
+    std::string startTokenLogin(const std::string& input);
+    void cancelTokenLogin();
+    void finishTokenLogin();
+
     // Shared form rules; callers keep their input normalization and notice presentation.
     std::string serverLoginProblem(blb::auth::account_type type, const std::string& server,
                                    const std::string& username, const std::string& password);

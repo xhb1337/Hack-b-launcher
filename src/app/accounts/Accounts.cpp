@@ -57,6 +57,11 @@ namespace Accounts {
         std::atomic<int> loginState{(int) Login::Idle};
         std::shared_ptr<blb::cancellation_source> loginCancel;
 
+        std::atomic<int> tokenState{(int) TokenLogin::Idle};
+        int tokenRun = 0;
+        std::shared_ptr<blb::cancellation_source> tokenCancel;
+        std::string tokenProblemText;
+
         ServerLogin serverState = ServerLogin::Idle;
         int serverRun = 0;
         std::shared_ptr<blb::cancellation_source> serverCancel;
@@ -198,6 +203,64 @@ namespace Accounts {
                 loginState = (int) Login::Idle;
                 if (error.code != blb::errc::cancelled) {
                     notify("登录失败：" + describe(error), true);
+                }
+            };
+        }
+
+        std::string stripRefreshPrefix(const std::string& text) {
+            std::string value(blb::trim(text));
+            if (value.size() >= 13 && blb::to_lower(value.substr(0, 13)) == "refreshtoken:") {
+                value = std::string(blb::trim(value.substr(13)));
+            }
+            return value;
+        }
+
+        // Mirrors the M.C... shape Microsoft uses for refresh tokens.
+        bool looksLikeRefreshToken(const std::string& text) {
+            std::string value = stripRefreshPrefix(text);
+            if (value.size() < 50 || value.compare(0, 3, "M.C") != 0) {
+                return false;
+            }
+            for (size_t i = 3; i < value.size(); i++) {
+                char c = value[i];
+                bool allowed = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                        c == '.' || c == '_' || c == '!' || c == '*' || c == '$' || c == '-';
+                if (!allowed) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        std::vector<std::string> tokenParts(const std::string& text) {
+            std::vector<std::string> parts;
+            size_t start = 0;
+            while (parts.size() < 2) {
+                size_t at = text.find(':', start);
+                if (at == std::string::npos) {
+                    break;
+                }
+                parts.emplace_back(std::string(blb::trim(text.substr(start, at - start))));
+                start = at + 1;
+            }
+            parts.emplace_back(std::string(blb::trim(text.substr(start))));
+            return parts;
+        }
+
+        Continuation tokenFailed(int run, const blb::error& error) {
+            return [run, error] {
+                if (run != tokenRun) {
+                    return;
+                }
+                tokenCancel.reset();
+                tokenState = (int) TokenLogin::Idle;
+                if (error.code == blb::errc::cancelled) {
+                    return;
+                }
+                if (error.code == blb::errc::auth_expired || error.message.find("HTTP 401") != std::string::npos) {
+                    tokenProblemText = "令牌无效或已过期";
+                } else {
+                    tokenProblemText = "无法验证令牌：" + describe(error);
                 }
             };
         }
@@ -382,6 +445,9 @@ namespace Accounts {
         if (serverCancel) {
             serverCancel->cancel();
         }
+        if (tokenCancel) {
+            tokenCancel->cancel();
+        }
         tasks.stop();
     }
 
@@ -554,6 +620,130 @@ namespace Accounts {
     void cancelLogin() {
         if (loginCancel) {
             loginCancel->cancel();
+        }
+    }
+
+    TokenLogin tokenLogin() {
+        return (TokenLogin) tokenState.load();
+    }
+
+    const std::string& tokenProblem() {
+        return tokenProblemText;
+    }
+
+    std::string startTokenLogin(const std::string& typed) {
+        if (tokenLogin() == TokenLogin::Working) {
+            return "正在验证令牌，请稍候";
+        }
+        std::string input(blb::trim(typed));
+        if (input.empty()) {
+            return "请先粘贴令牌";
+        }
+        tokenProblemText.clear();
+
+        if (looksLikeRefreshToken(input)) {
+            std::string refresh = stripRefreshPrefix(input);
+            blb::auth::microsoft_client client = MicrosoftClients::client(App::Launcher);
+            auto cancel = std::make_shared<blb::cancellation_source>();
+            tokenCancel = cancel;
+            tokenRun++;
+            int run = tokenRun;
+            tokenState = (int) TokenLogin::Working;
+            blb::cancellation_token stop = cancel->token();
+            tasks.run(
+                    [refresh, client, stop, run](blb::cancellation_token) -> Continuation {
+                        blb::auth::microsoft_authenticator authenticator(client);
+                        blb::auth::account seed;
+                        seed.type = blb::auth::account_type::microsoft;
+                        seed.refresh_token = refresh;
+                        auto result = authenticator.refresh(seed, stop);
+                        if (!result) {
+                            blb::error error = result.err();
+                            return tokenFailed(run, error);
+                        }
+                        blb::auth::account signedIn = *result;
+                        return [run, signedIn] {
+                            if (run != tokenRun) {
+                                return;
+                            }
+                            tokenCancel.reset();
+                            tokenState = (int) TokenLogin::Done;
+                            put(signedIn, true);
+                            notify("已登录 " + signedIn.name, false);
+                        };
+                    },
+                    [run](const std::string& message) -> Continuation {
+                        return tokenFailed(run, blb::make_error(blb::errc::auth, message));
+                    });
+            return {};
+        }
+
+        if (input.find(':') != std::string::npos) {
+            std::vector<std::string> parts = tokenParts(input);
+            if (parts.size() != 3 || parts[0].empty() || parts[1].empty() || parts[2].empty()) {
+                return "格式应为 用户名:UUID:令牌";
+            }
+            std::string uuid = blb::auth::strip_uuid(parts[1]);
+            if (uuid.size() != 32 || uuid.find_first_not_of("0123456789abcdef") != std::string::npos) {
+                return "UUID 需要是 32 位十六进制数";
+            }
+            blb::auth::account account;
+            account.type = blb::auth::account_type::microsoft;
+            account.name = parts[0];
+            account.uuid = uuid;
+            account.access_token = parts[2];
+            tokenState = (int) TokenLogin::Done;
+            put(account, true);
+            notify("已登录 " + account.name, false);
+            return {};
+        }
+
+        blb::auth::account seed;
+        seed.type = blb::auth::account_type::microsoft;
+        seed.access_token = input;
+        auto cancel = std::make_shared<blb::cancellation_source>();
+        tokenCancel = cancel;
+        tokenRun++;
+        int run = tokenRun;
+        tokenState = (int) TokenLogin::Working;
+        blb::cancellation_token stop = cancel->token();
+        tasks.run(
+                [seed, stop, run](blb::cancellation_token) -> Continuation {
+                    auto found = blb::auth::microsoft_authenticator::fetch_profile(seed, stop);
+                    if (!found) {
+                        blb::error error = found.err();
+                        return tokenFailed(run, error);
+                    }
+                    blb::auth::account signedIn = *found;
+                    return [run, signedIn] {
+                        if (run != tokenRun) {
+                            return;
+                        }
+                        tokenCancel.reset();
+                        tokenState = (int) TokenLogin::Done;
+                        put(signedIn, true);
+                        notify("已登录 " + signedIn.name, false);
+                    };
+                },
+                [run](const std::string& message) -> Continuation {
+                    return tokenFailed(run, blb::make_error(blb::errc::auth, message));
+                });
+        return {};
+    }
+
+    void cancelTokenLogin() {
+        if (tokenCancel) {
+            tokenCancel->cancel();
+        }
+        tokenCancel.reset();
+        tokenRun++;
+        tokenState = (int) TokenLogin::Idle;
+        tokenProblemText.clear();
+    }
+
+    void finishTokenLogin() {
+        if (tokenState.load() == (int) TokenLogin::Done) {
+            tokenState = (int) TokenLogin::Idle;
         }
     }
 

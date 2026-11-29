@@ -39,6 +39,10 @@ account::needs_refresh (std::chrono::seconds margin) const
 {
   if (type != account_type::microsoft)
     return false;
+  // Accounts added with a raw access token have nothing to renew with, so
+  // leave their token alone and let the game report a rejected session.
+  if (refresh_token.empty ())
+    return false;
   return access_token.empty () || expires_at <= unix_now () + margin.count ();
 }
 

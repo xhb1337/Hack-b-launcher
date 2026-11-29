@@ -46,6 +46,8 @@ namespace AccountsScreen {
 
     namespace {
         const char* const OFFLINE_OWNER = "accounts#offline";
+        const char* const TOKEN_OWNER = "accounts#token#value";
+        void openToken();
         float actionY() {
             return Page::top() + 1.0f;
         }
@@ -112,7 +114,17 @@ namespace AccountsScreen {
                             }
                         }
                         if (microsoft) {
-                            if (Accounts::expired(key)) {
+                            if (account->refresh_token.empty()) {
+                                items.push_back(ActionMenuItem::make("更新令牌", 0xf084, [] { openToken(); })
+                                                        ->enabledIf([] {
+                                                            return Accounts::tokenLogin() !=
+                                                                    Accounts::TokenLogin::Working;
+                                                        }));
+                                items.push_back(ActionMenuItem::make("用户资料", 0xf553, [key] {
+                                    ProfilePage::open(key);
+                                    views.go(VIEW_PROFILE);
+                                }));
+                            } else if (Accounts::expired(key)) {
                                 items.push_back(
                                         ActionMenuItem::make("重新登录", 0xf090, [] {
                                             Accounts::startLogin();
@@ -146,7 +158,9 @@ namespace AccountsScreen {
                 return;
             }
             if (account->type == blb::auth::account_type::microsoft) {
-                if (Accounts::login() == Accounts::Login::Idle) {
+                if (account->refresh_token.empty()) {
+                    openToken();
+                } else if (Accounts::login() == Accounts::Login::Idle) {
                     Accounts::startLogin();
                 }
             } else if (blb::auth::is_yggdrasil(account->type)) {
@@ -400,6 +414,7 @@ namespace AccountsScreen {
                         MenuItems items;
                         if (Customization::loginAllowed("microsoft", "")) {
                             items.push_back(ActionMenuItem::make("微软账户", 0xf090, [] { Accounts::startLogin(); }));
+                            items.push_back(ActionMenuItem::make("Token 登录", 0xf084, [] { openToken(); }));
                         }
                         addServerItems(items);
                         if (Customization::loginAllowed("offline", "")) {
@@ -647,9 +662,19 @@ namespace AccountsScreen {
                                     UiFont::MEDIUM, UiWidgets::TEXT_CONTROL);
                     return;
                 }
-                float y = middle - (24.0f + 18.0f + Page::FIELD_H) * 0.5f;
+                bool tokenAllowed = Customization::loginAllowed("microsoft", "");
+                float blockH = 24.0f + 18.0f + Page::FIELD_H + (tokenAllowed ? 12.0f + LINK_H : 0.0f);
+                float y = middle - blockH * 0.5f;
                 Page::centredText("还没有账户", cx, y, 24.0f, UiTheme::textPrimary(), Page::TITLE_SIZE);
                 loginButtons("accounts#welcome#login", "登录微软账户", cx, y + 24.0f + 18.0f, true, blocked);
+                if (tokenAllowed) {
+                    std::string label = "使用 Token 登录";
+                    float w = UiFont::width(label, UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
+                    float linkY = y + 24.0f + 18.0f + Page::FIELD_H + 12.0f;
+                    if (textLink(label, cx - w * 0.5f, linkY, UiTheme::textMuted(), UiTheme::textSecondary(), blocked)) {
+                        openToken();
+                    }
+                }
                 return;
             }
 
@@ -1450,6 +1475,128 @@ namespace AccountsScreen {
             offlineFocus = true;
             UiState::remove("accounts#offline#height");
             Dialog::open(OFFLINE_DIALOG, LOGIN_W, offlineHeight(), offlineBody, offlineClosed);
+        }
+
+        const char* const TOKEN_DIALOG = "accounts#token#dialog";
+        std::string tokenInput;
+        std::string tokenFormProblem;
+        bool tokenFocus = false;
+
+        std::string tokenShowProblem() {
+            return !tokenFormProblem.empty() ? tokenFormProblem : Accounts::tokenProblem();
+        }
+
+        void submitToken() {
+            std::string text =
+                    Ui::trim(NewUi::textEditing == TOKEN_OWNER ? UiInput::get(NewUi::INPUT_TEXT) : tokenInput);
+            tokenInput = text;
+            tokenFormProblem = Accounts::startTokenLogin(text);
+            if (!tokenFormProblem.empty()) {
+                tokenFocus = true;
+            }
+        }
+
+        std::shared_ptr<TextBinding> tokenValue() {
+            static std::shared_ptr<TextBinding> value = [] {
+                auto binding = std::make_shared<TextBinding>(
+                        TOKEN_OWNER, [] { return tokenInput; },
+                        [](const std::string& text) {
+                            tokenInput = text;
+                            tokenFormProblem.clear();
+                            if (Accounts::tokenLogin() == Accounts::TokenLogin::Idle) {
+                                Accounts::cancelTokenLogin();
+                            }
+                            if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) {
+                                submitToken();
+                            }
+                        },
+                        std::string());
+                binding->limit = 1024;
+                return binding;
+            }();
+            return value;
+        }
+
+        float tokenHeight() {
+            float h = OFFLINE_TOP + LOGIN_TITLE + 8.0f + LOGIN_NOTE * 2.0f + 12.0f;
+            h += LOGIN_LABEL + LOGIN_LABEL_GAP + LOGIN_FIELD;
+            if (!tokenShowProblem().empty()) {
+                h += 8.0f + LOGIN_NOTE;
+            }
+            return h + 18.0f + LOGIN_FIELD + LOGIN_PAD;
+        }
+
+        void tokenBody(float x, float y, float w, float h) {
+            if (Accounts::tokenLogin() == Accounts::TokenLogin::Done) {
+                Accounts::finishTokenLogin();
+                Dialog::close();
+                return;
+            }
+            bool working = Accounts::tokenLogin() == Accounts::TokenLogin::Working;
+            std::string problem = tokenShowProblem();
+            Dialog::resize(TOKEN_DIALOG, LOGIN_W, UiState::motion("accounts#token#height", tokenHeight(), 18.0f));
+            UiRender::scissor(x, y, w, h);
+            float left = x + LOGIN_PAD;
+            float width = w - 2.0f * LOGIN_PAD;
+            float cy = y + OFFLINE_TOP;
+            UiRender::textY("Token 登录", left, cy, LOGIN_TITLE, UiTheme::textPrimary(), UiFont::MEDIUM,
+                            Page::TITLE_SIZE);
+            cy += LOGIN_TITLE + 8.0f;
+            UiRender::textY("支持 用户名:UUID:令牌", left + 2.0f, cy, LOGIN_NOTE, UiTheme::textMuted(), UiFont::MEDIUM,
+                            UiWidgets::TEXT_SMALL);
+            cy += LOGIN_NOTE;
+            UiRender::textY("也支持访问令牌或刷新令牌，自动查询资料", left + 2.0f, cy, LOGIN_NOTE, UiTheme::textMuted(),
+                            UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
+            cy += LOGIN_NOTE + 12.0f;
+            UiRender::textY("令牌", left + 2.0f, cy, LOGIN_LABEL, UiTheme::textSecondary(), UiFont::MEDIUM,
+                            UiWidgets::TEXT_SMALL);
+            cy += LOGIN_LABEL + LOGIN_LABEL_GAP;
+            loginField(tokenValue(), left, cy, width, working);
+            cy += LOGIN_FIELD;
+            if (tokenFocus && NewUi::textEditing.empty()) {
+                tokenFocus = false;
+                NewUi::beginTextEdit(tokenValue());
+            }
+            if (!problem.empty()) {
+                cy += 8.0f;
+                UiRender::textY(UiFont::fitEnd(problem, UiFont::MEDIUM, UiWidgets::TEXT_SMALL, width), left, cy,
+                                LOGIN_NOTE, UiTheme::danger(), UiFont::MEDIUM, UiWidgets::TEXT_SMALL);
+                cy += LOGIN_NOTE;
+            }
+            cy += 18.0f;
+            if (Page::button("accounts#token#submit", working ? std::string() : std::string("登录"), left, cy, width,
+                             true, working, working ? 0 : SIGN_IN_GLYPH, LOGIN_FIELD)) {
+                submitToken();
+            }
+            if (working) {
+                busyLabel("正在验证令牌", left, cy, width);
+            }
+            UiRender::unscissor();
+            if (Page::iconButton("accounts#token#close", 0xf00d, "关闭", x + w - 40.0f, y + 12.0f)) {
+                Dialog::close();
+            }
+        }
+
+        void tokenClosed() {
+            Accounts::cancelTokenLogin();
+            if (NewUi::textEditing == TOKEN_OWNER) {
+                NewUi::cancelTextEdit();
+            }
+            tokenInput.clear();
+            tokenFormProblem.clear();
+            tokenFocus = false;
+        }
+
+        void openToken() {
+            Accounts::cancelTokenLogin();
+            if (NewUi::textEditing == TOKEN_OWNER) {
+                NewUi::cancelTextEdit();
+            }
+            tokenInput.clear();
+            tokenFormProblem.clear();
+            tokenFocus = true;
+            UiState::remove("accounts#token#height");
+            Dialog::open(TOKEN_DIALOG, LOGIN_W, tokenHeight(), tokenBody, tokenClosed);
         }
 
         void loginClosed() {
